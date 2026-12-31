@@ -74,6 +74,7 @@ import com.octadevs.resomusic.ui.theme.MicroLabel
 import dev.chrisbanes.haze.HazeInput
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
@@ -360,15 +361,42 @@ fun Modifier.liquidGlass(
             val r = cornerRadius.toPx()
             val path = roundedRectPath(size.width, size.height, r)
             val px = density
+            val w = size.width
+            val h = size.height
+            val minDim = size.minDimension
 
-            // ---- 0. Colour bleed.
-            // This is the layer that stops the material reading as
-            // "rgba(255,255,255,0.1) + border-radius". The neutral frost from
-            // `.background` stays underneath, and the brand wash sits on
-            // top of it, strongest at the top of the pane and easing off
-            // toward the bottom so the pane still feels lit from above.
-            // The wash hue comes from `GlassTokens.meshFill`, so it follows
-            // both the brand default and any palette the user picks.
+            // ---- 0. ENHANCED: Multi-layer frosted base with subtle texture
+            // This creates the "frosted" look that alpha alone cannot achieve
+            // iOS glass has a characteristic milky, slightly uneven surface
+            // Always apply a subtle base frost for iOS feel, stronger when haze=true
+            val baseFrostStrength = if (isDark) 0.05f else 0.07f
+            val hazeFrostStrength = if (isDark) 0.08f else 0.12f
+            val frostStrength = if (haze) hazeFrostStrength else baseFrostStrength
+            clipPath(path) {
+                // Base frosted bloom - the milky quality of real frosted glass
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.White.copy(alpha = frostStrength * 0.9f),
+                            0.3f to Color.White.copy(alpha = frostStrength * 0.6f),
+                            0.6f to Color.White.copy(alpha = frostStrength * 0.35f),
+                            1f to Color.White.copy(alpha = frostStrength * 0.15f)
+                        )
+                    )
+                )
+                // Fine micro-texture (seeded for stability)
+                val grainAlpha = if (haze) 
+                    (if (isDark) 0.035f else 0.025f) 
+                    else (if (isDark) 0.018f else 0.012f)
+                drawGrain(
+                    count = ((w * h) / (85f * px * px)).toInt().coerceIn(120, 900),
+                    alpha = grainAlpha,
+                    seed = 0xFRO5TED,
+                    light = false
+                )
+            }
+
+            // ---- 1. Colour bleed (brand wash over neutral frost)
             if (tuning.tintAlpha > 0.004f) {
                 val wash = tokens.meshFill
                 clipPath(path) {
@@ -376,21 +404,24 @@ fun Modifier.liquidGlass(
                         brush = Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0f to wash.copy(alpha = tuning.tintAlpha),
-                                0.42f to wash.copy(alpha = tuning.tintAlpha * 0.74f),
-                                1f to wash.copy(alpha = tuning.tintAlpha * 0.46f)
+                                0.38f to wash.copy(alpha = tuning.tintAlpha * 0.7f),
+                                0.7f to wash.copy(alpha = tuning.tintAlpha * 0.4f),
+                                1f to wash.copy(alpha = tuning.tintAlpha * 0.22f)
                             )
                         )
                     )
                 }
             }
 
-            // ---- 1. Inner shadow along the top edge: carves depth into the pane
+            // ---- 2. ENHANCED: Inner shadow - carves depth into the pane
+            // iOS glass has a pronounced inner shadow at the top edge
             clipPath(path) {
-                val depth = (r * 1.15f).coerceAtLeast(6f * px)
+                val depth = (r * 1.25f).coerceAtLeast(7f * px)
                 drawRect(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0f to Color.Black.copy(alpha = tuning.innerShadow),
+                            0f to Color.Black.copy(alpha = tuning.innerShadow * 0.85f),
+                            0.4f to Color.Black.copy(alpha = tuning.innerShadow * 0.4f),
                             1f to Color.Transparent
                         ),
                         startY = 0f,
@@ -398,36 +429,69 @@ fun Modifier.liquidGlass(
                     ),
                     size = size
                 )
+                // Secondary subtle inner shadow on left edge (Fresnel-like)
+                val leftDepth = (r * 0.6f).coerceAtLeast(4f * px)
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Black.copy(alpha = tuning.innerShadow * 0.35f),
+                            1f to Color.Transparent
+                        ),
+                        startX = 0f,
+                        endX = leftDepth
+                    ),
+                    size = size
+                )
             }
 
-            // ---- 2. Specular sheen: light pools on the top-left face, with a
-            // fainter bounce along the bottom-right. One direction only leaves
-            // the opposite corner looking like dead flat plastic.
+            // ---- 3. ENHANCED: Specular highlights - iOS style "liquid" sheen
+            // Multiple specular layers for that thick, premium glass feel
             if (showSpecular) {
-                val specR = size.minDimension * 1.15f
                 clipPath(path) {
-                    val keyCenter = Offset(size.width * 0.15f, -size.height * 0.05f)
+                    // Primary specular - top-left "hot spot" (main light source)
+                    val keyR = minDim * 1.3f
+                    val keyCenter = Offset(w * 0.12f, -h * 0.08f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
                                 0f to Color.White.copy(alpha = tuning.specularAlpha),
-                                0.55f to Color.White.copy(alpha = tuning.specularAlpha * 0.28f),
+                                0.25f to Color.White.copy(alpha = tuning.specularAlpha * 0.55f),
+                                0.5f to Color.White.copy(alpha = tuning.specularAlpha * 0.22f),
+                                0.75f to Color.White.copy(alpha = tuning.specularAlpha * 0.06f),
                                 1f to Color.Transparent
                             ),
                             center = keyCenter,
-                            radius = specR
+                            radius = keyR
                         ),
-                        radius = specR,
+                        radius = keyR,
                         center = keyCenter
                     )
 
-                    val bounceR = size.minDimension * 0.95f
-                    val bounceCenter = Offset(size.width * 0.95f, size.height * 1.05f)
+                    // Secondary specular - elongated highlight along top edge
+                    val topR = minDim * 0.9f
+                    val topCenter = Offset(w * 0.5f, -h * 0.15f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0f to Color.White.copy(alpha = tuning.specularAlpha * 0.38f),
-                                0.6f to Color.White.copy(alpha = tuning.specularAlpha * 0.1f),
+                                0f to Color.White.copy(alpha = tuning.specularAlpha * 0.45f),
+                                0.4f to Color.White.copy(alpha = tuning.specularAlpha * 0.18f),
+                                1f to Color.Transparent
+                            ),
+                            center = topCenter,
+                            radius = topR
+                        ),
+                        radius = topR,
+                        center = topCenter
+                    )
+
+                    // Tertiary - bottom-right bounce (subtle, sells thickness)
+                    val bounceR = minDim * 1.05f
+                    val bounceCenter = Offset(w * 0.92f, h * 1.08f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0f to Color.White.copy(alpha = tuning.specularAlpha * 0.28f),
+                                0.5f to Color.White.copy(alpha = tuning.specularAlpha * 0.08f),
                                 1f to Color.Transparent
                             ),
                             center = bounceCenter,
@@ -436,95 +500,173 @@ fun Modifier.liquidGlass(
                         radius = bounceR,
                         center = bounceCenter
                     )
+
+                    // Quaternary - subtle edge catch on right side
+                    val edgeR = minDim * 0.6f
+                    val edgeCenter = Offset(w * 1.1f, h * 0.35f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0f to Color.White.copy(alpha = tuning.specularAlpha * 0.22f),
+                                0.6f to Color.White.copy(alpha = tuning.specularAlpha * 0.05f),
+                                1f to Color.Transparent
+                            ),
+                            center = edgeCenter,
+                            radius = edgeR
+                        ),
+                        radius = edgeR,
+                        center = edgeCenter
+                    )
                 }
             }
 
-            // ---- 2b. Frost scatter ("haze").
-            // A milky bloom plus a fine speckle, both inside the pane and under
-            // the rim. The bloom is the light that went into the glass and came
-            // back out; the speckle is the scatter settling. Together they are
-            // what the eye reads as "frosted" rather than "translucent", and
-            // neither can be produced with an alpha value.
+            // ---- 4. ENHANCED: Frost scatter / haze - the "frosted" quality
+            // This is what separates frosted from merely translucent
             if (haze) {
-                val bloomTop = if (isDark) 0.20f else 0.34f
-                val bloomMid = if (isDark) 0.12f else 0.22f
-                val bloomBottom = if (isDark) 0.07f else 0.14f
+                val bloomTop = if (isDark) 0.22f else 0.36f
+                val bloomMid = if (isDark) 0.14f else 0.24f
+                val bloomBottom = if (isDark) 0.08f else 0.16f
                 clipPath(path) {
                     drawRect(
                         brush = Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0f to Color.White.copy(alpha = bloomTop),
-                                0.5f to Color.White.copy(alpha = bloomMid),
-                                1f to Color.White.copy(alpha = bloomBottom)
+                                0.4f to Color.White.copy(alpha = bloomMid),
+                                0.75f to Color.White.copy(alpha = bloomBottom * 0.7f),
+                                1f to Color.White.copy(alpha = bloomBottom * 0.3f)
                             )
                         )
                     )
-                    // Seeded, not random per frame. A live random would make this
-                    // layer dirty on every frame, which is the exact per-frame
-                    // redraw cost the rest of this file was written to avoid.
+                    // Fine seeded grain - the texture of etched glass
                     drawGrain(
-                        count = ((size.width * size.height) / (70f * px * px))
-                            .toInt()
-                            .coerceIn(160, 1100),
-                        alpha = if (isDark) 0.05f else 0.035f,
-                        seed = 0x5EEDF00DL,
+                        count = ((w * h) / (65f * px * px)).toInt().coerceIn(180, 1200),
+                        alpha = if (isDark) 0.06f else 0.04f,
+                        seed = 0xFRO5TED,
                         light = false
+                    )
+                    // Second pass - slightly larger, lighter grains for depth
+                    drawGrain(
+                        count = ((w * h) / (120f * px * px)).toInt().coerceIn(80, 500),
+                        alpha = if (isDark) 0.03f else 0.02f,
+                        seed = 0xFRO5TED + 1,
+                        light = true
                     )
                 }
             }
 
-            // ---- 3. Rim light: the defining edge of the material. Glass catches
-            // light along its *entire* silhouette - brightest where it faces the
-            // light (top-left), softer but still present everywhere else. Fading
-            // this out makes the pane read as a flat rectangle.
+            // ---- 5. ENHANCED: Rim light - the defining edge of thick glass
+            // iOS Liquid Glass has a pronounced, multi-layered rim
             if (showRim) {
+                // Outer rim - the main catch light
                 drawPath(
                     path = path,
                     brush = Brush.linearGradient(
                         colorStops = arrayOf(
                             0f to Color.White.copy(alpha = tuning.rimAlpha),
-                            0.35f to Color.White.copy(alpha = tuning.rimAlpha * 0.55f),
-                            0.62f to Color.White.copy(alpha = tuning.rimAlpha * 0.68f),
-                            1f to Color.White.copy(alpha = tuning.rimAlpha * 0.22f)
+                            0.25f to Color.White.copy(alpha = tuning.rimAlpha * 0.65f),
+                            0.5f to Color.White.copy(alpha = tuning.rimAlpha * 0.75f),
+                            0.75f to Color.White.copy(alpha = tuning.rimAlpha * 0.5f),
+                            1f to Color.White.copy(alpha = tuning.rimAlpha * 0.18f)
                         ),
                         start = Offset.Zero,
-                        end = Offset(size.width, size.height)
+                        end = Offset(w, h)
                     ),
-                    style = Stroke(width = 1.1f * px)
+                    style = Stroke(width = 1.2f * px)
                 )
 
-                // A tighter hairline just inside the rim reads as refraction,
-                // giving the edge visible thickness.
-                val inset = 1.5f * px
+                // Inner refraction hairline - gives the edge visible thickness
+                val inset = 1.8f * px
                 val innerRadius = (r - inset).coerceAtLeast(0f)
                 if (innerRadius > 0f) {
-                    val inner = roundedRectPath(
-                        size.width - inset * 2f,
-                        size.height - inset * 2f,
-                        innerRadius
-                    )
+                    val inner = roundedRectPath(w - inset * 2f, h - inset * 2f, innerRadius)
                     clipPath(path) {
+                        // Bright inner edge (refraction)
                         drawPath(
                             path = inner,
                             brush = Brush.linearGradient(
                                 colorStops = arrayOf(
-                                    0f to rimStart.copy(alpha = rimStart.alpha * 0.5f),
-                                    0.5f to rimStart.copy(alpha = rimStart.alpha * 0.12f),
+                                    0f to rimStart.copy(alpha = rimStart.alpha * 0.6f),
+                                    0.3f to rimStart.copy(alpha = rimStart.alpha * 0.25f),
+                                    0.6f to rimStart.copy(alpha = rimStart.alpha * 0.35f),
                                     1f to Color.Transparent
                                 ),
                                 start = Offset.Zero,
-                                end = Offset(size.width, size.height)
+                                end = Offset(w, h)
                             ),
                             style = Stroke(width = 1f * px)
                         )
+
+                        // Even tighter inner-inner line for extra thickness
+                        val inset2 = inset + 1.2f * px
+                        val innerRadius2 = (r - inset2).coerceAtLeast(0f)
+                        if (innerRadius2 > 0f) {
+                            val inner2 = roundedRectPath(w - inset2 * 2f, h - inset2 * 2f, innerRadius2)
+                            drawPath(
+                                path = inner2,
+                                brush = Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0f to Color.White.copy(alpha = tuning.rimAlpha * 0.18f),
+                                        0.5f to Color.White.copy(alpha = tuning.rimAlpha * 0.06f),
+                                        1f to Color.Transparent
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset(w, h)
+                                ),
+                                style = Stroke(width = 0.6f * px)
+                            )
+                        }
                     }
                 }
+            }
+
+            // ---- 6. ENHANCED: Caustics simulation - subtle light patterns
+            // Real thick glass casts caustic patterns; we simulate with a subtle gradient
+            if (showSpecular && !haze) { // Only on non-haze panes to avoid clutter
+                clipPath(path) {
+                    val causticAlpha = if (isDark) 0.025f else 0.018f
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0f to Color.White.copy(alpha = 0f),
+                                0.15f to Color.White.copy(alpha = causticAlpha * 0.6f),
+                                0.35f to Color.White.copy(alpha = causticAlpha),
+                                0.55f to Color.White.copy(alpha = causticAlpha * 0.7f),
+                                0.75f to Color.White.copy(alpha = causticAlpha * 0.3f),
+                                1f to Color.White.copy(alpha = 0f)
+                            ),
+                            start = Offset(0f, h * 0.15f),
+                            end = Offset(w, h * 0.9f)
+                        )
+                    )
+                }
+            }
+
+            // ---- 7. ENHANCED: Subtle vignette on the glass itself
+            // Darkens edges slightly to sell the curved thickness
+            clipPath(path) {
+                val vignetteR = minDim * 0.75f
+                val vignetteCenter = Offset(w * 0.5f, h * 0.5f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Transparent,
+                            0.65f to Color.Transparent,
+                            0.85f to Color.Black.copy(alpha = if (isDark) 0.06f else 0.03f),
+                            1f to Color.Black.copy(alpha = if (isDark) 0.12f else 0.06f)
+                        ),
+                        center = vignetteCenter,
+                        radius = vignetteR
+                    ),
+                    radius = vignetteR,
+                    center = vignetteCenter
+                )
             }
         }
 }
 
 /**
  * The main glass container used across the app.
+ * Enhanced with iOS-like spring animations and press feedback.
  */
 @Composable
 fun GlassSurface(
@@ -540,13 +682,36 @@ fun GlassSurface(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val hover by interactionSource.collectIsHoveredAsState()
+    
+    // iOS-like spring: quick press down, bouncy release
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.972f else 1f,
+        targetValue = if (pressed) 0.96f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            stiffness = Spring.StiffnessMediumLow
         ),
-        label = "glassPress"
+        label = "glassPressScale"
+    )
+    
+    // Subtle elevation increase on press/hover for depth
+    val elevationOffset by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else if (hover) 1.04f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioHighBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "glassElevation"
+    )
+    
+    // Subtle brightness flash on press
+    val pressFlash by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessHigh
+        ),
+        label = "glassPressFlash"
     )
 
     Box(
@@ -556,22 +721,299 @@ fun GlassSurface(
                 cornerRadius = cornerRadius,
                 strong = strong,
                 raised = raised,
-                tint = tint
+                tint = tint,
+                // Enable subtle frost by default for iOS feel
+                haze = true,
+                showSpecular = true,
+                showRim = true
             )
             .then(
                 if (onClick != null) {
                     Modifier
                         .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
+                            scaleX = scale * elevationOffset
+                            scaleY = scale * elevationOffset
                         }
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null,
                             onClick = onClick
                         )
+                        .drawBehind {
+                            if (pressFlash > 0.01f) {
+                                val r = cornerRadius.toPx()
+                                val path = roundedRectPath(size.width, size.height, r)
+                                clipPath(path) {
+                                    drawRect(
+                                        color = Color.White.copy(alpha = pressFlash * 0.08f)
+                                    )
+                                }
+                            }
+                        }
                 } else Modifier
             ),
+        contentAlignment = contentAlignment
+    ) {
+        content()
+    }
+}
+
+/**
+ * Premium iOS-style Liquid Glass surface with maximum visual fidelity.
+ * Uses all enhanced effects: multi-layer specular, frosted texture, caustics,
+ * inner refraction rim, and subtle vignette. Best for hero surfaces like
+ * the mini-player, now-playing card, or feature cards.
+ */
+@Composable
+fun PremiumLiquidGlass(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(28.dp),
+    cornerRadius: Dp = 28.dp,
+    strong: Boolean = true,
+    raised: Boolean = true,
+    tint: Color? = null,
+    onClick: (() -> Unit)? = null,
+    contentAlignment: Alignment = Alignment.Center,
+    enableAnimations: Boolean = true,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val hover by interactionSource.collectIsHoveredAsState()
+    val focus by interactionSource.collectIsFocusedAsState()
+    
+    val isInteracting = pressed || hover || focus
+    
+    // Premium spring: responsive but luxurious
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.955f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "premiumGlassScale"
+    )
+    
+    // Breathing elevation - subtle lift on hover
+    val elevationScale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else if (hover) 1.06f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioHighBouncy,
+            stiffness = Spring.StiffnessVeryLow
+        ),
+        label = "premiumGlassElevation"
+    )
+    
+    // Press flash with color bleed
+    val pressFlash by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessHigh
+        ),
+        label = "premiumGlassFlash"
+    )
+    
+    // Subtle shimmer sweep on hover (very slow, premium feel)
+    val shimmerPhase by animateFloatAsState(
+        targetValue = if (hover && enableAnimations) 1f else 0f,
+        animationSpec = tween(1200, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)),
+        label = "premiumGlassShimmer"
+    )
+
+    Box(
+        modifier = modifier
+            .liquidGlass(
+                shape = shape,
+                cornerRadius = cornerRadius,
+                strong = strong,
+                raised = raised,
+                tint = tint,
+                haze = true,
+                showSpecular = true,
+                showRim = true
+            )
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = scale * elevationScale
+                            scaleY = scale * elevationScale
+                        }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onClick
+                        )
+                        .drawBehind {
+                            // Press flash
+                            if (pressFlash > 0.01f) {
+                                val r = cornerRadius.toPx()
+                                val path = roundedRectPath(size.width, size.height, r)
+                                clipPath(path) {
+                                    drawRect(
+                                        color = Color.White.copy(alpha = pressFlash * 0.12f)
+                                    )
+                                }
+                            }
+                            // Hover shimmer sweep - premium touch
+                            if (shimmerPhase > 0.01f && enableAnimations) {
+                                val r = cornerRadius.toPx()
+                                val path = roundedRectPath(size.width, size.height, r)
+                                val sweepX = size.width * (shimmerPhase * 1.4f - 0.2f)
+                                val sweepW = size.width * 0.35f
+                                val alpha = (0.04f * (1f - (shimmerPhase - 0.5f).absoluteValue * 2f)).coerceIn(0f, 0.04f)
+                                if (sweepX > -sweepW && sweepX < size.width + sweepW) {
+                                    clipPath(path) {
+                                        drawRect(
+                                            brush = Brush.linearGradient(
+                                                colorStops = arrayOf(
+                                                    0f to Color.Transparent,
+                                                    0.5f to Color.White.copy(alpha = alpha),
+                                                    1f to Color.Transparent
+                                                ),
+                                                start = Offset(sweepX - sweepW, 0f),
+                                                end = Offset(sweepX + sweepW, size.height)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                } else Modifier
+            ),
+        contentAlignment = contentAlignment
+    ) {
+        content()
+    }
+}
+
+/**
+ * Ultra-thin "sheet" glass - for overlays, bottom sheets, modals.
+ * Minimal specular, maximum frost, reads as a thin piece of frosted glass.
+ */
+@Composable
+fun FrostedGlassSheet(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(24.dp),
+    cornerRadius: Dp = 24.dp,
+    tint: Color? = null,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    val isDark = tokens.isDark
+    val tuning = rememberGlassTuning(isDark = isDark, strong = false, raised = false)
+    
+    // Sheet glass is thinner - less fill, more transparency
+    val sheetTuning = GlassTuning(
+        fillTop = tuning.fillTop * 0.7f,
+        fillBottom = tuning.fillBottom * 0.6f,
+        tintAlpha = tuning.tintAlpha * 0.5f,
+        rimAlpha = tuning.rimAlpha * 0.6f,
+        specularAlpha = tuning.specularAlpha * 0.3f,
+        innerShadow = tuning.innerShadow * 0.4f,
+        elevation = 4.dp,
+        shadowAlpha = tuning.shadowAlpha * 0.5f
+    )
+
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = sheetTuning.elevation,
+                shape = shape,
+                clip = false,
+                ambientColor = (if (isDark) Color.Black else Color(0xFF3A3F63)).copy(alpha = sheetTuning.shadowAlpha),
+                spotColor = (if (isDark) Color.Black else Color(0xFF3A3F63)).copy(alpha = sheetTuning.shadowAlpha)
+            )
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        (tint ?: if (isDark) Color(0xFFEFF2FF) else Color.White).copy(alpha = sheetTuning.fillTop),
+                        (tint ?: if (isDark) Color(0xFFEFF2FF) else Color.White).copy(alpha = sheetTuning.fillBottom)
+                    )
+                )
+            )
+            .drawBehind {
+                val r = cornerRadius.toPx()
+                val path = roundedRectPath(size.width, size.height, r)
+                val px = density
+                val w = size.width
+                val h = size.height
+
+                // Heavy frost bloom - the defining characteristic of sheet glass
+                clipPath(path) {
+                    val frostTop = if (isDark) 0.18f else 0.28f
+                    val frostMid = if (isDark) 0.10f else 0.18f
+                    val frostBottom = if (isDark) 0.05f else 0.10f
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.White.copy(alpha = frostTop),
+                                0.5f to Color.White.copy(alpha = frostMid),
+                                1f to Color.White.copy(alpha = frostBottom)
+                            )
+                        )
+                    )
+                    // Fine etched texture
+                    drawGrain(
+                        count = ((w * h) / (55f * px * px)).toInt().coerceIn(200, 1400),
+                        alpha = if (isDark) 0.045f else 0.03f,
+                        seed = 0x5HEE7G1A55,
+                        light = false
+                    )
+                }
+
+                // Subtle colour bleed
+                if (sheetTuning.tintAlpha > 0.002f) {
+                    val wash = tokens.meshFill
+                    clipPath(path) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to wash.copy(alpha = sheetTuning.tintAlpha),
+                                    0.5f to wash.copy(alpha = sheetTuning.tintAlpha * 0.5f),
+                                    1f to wash.copy(alpha = sheetTuning.tintAlpha * 0.2f)
+                                )
+                            )
+                        )
+                    }
+                }
+
+                // Very subtle inner shadow (just top edge)
+                clipPath(path) {
+                    val depth = (r * 0.7f).coerceAtLeast(4f * px)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Black.copy(alpha = sheetTuning.innerShadow * 0.5f),
+                                1f to Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = depth
+                        ),
+                        size = size
+                    )
+                }
+
+                // Minimal rim - just a whisper of light
+                if (sheetTuning.rimAlpha > 0.01f) {
+                    drawPath(
+                        path = path,
+                        brush = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0f to Color.White.copy(alpha = sheetTuning.rimAlpha * 0.7f),
+                                0.5f to Color.White.copy(alpha = sheetTuning.rimAlpha * 0.3f),
+                                1f to Color.White.copy(alpha = sheetTuning.rimAlpha * 0.1f)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(w, h)
+                        ),
+                        style = Stroke(width = 0.8f * px)
+                    )
+                }
+            },
         contentAlignment = contentAlignment
     ) {
         content()

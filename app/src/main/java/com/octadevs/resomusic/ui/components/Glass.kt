@@ -72,6 +72,7 @@ import com.octadevs.resomusic.ui.theme.EmberAmber
 import com.octadevs.resomusic.ui.theme.glowTokens
 import com.octadevs.resomusic.ui.theme.MicroLabel
 import dev.chrisbanes.haze.HazeInput
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -391,7 +392,7 @@ fun Modifier.liquidGlass(
                 drawGrain(
                     count = ((w * h) / (85f * px * px)).toInt().coerceIn(120, 900),
                     alpha = grainAlpha,
-                    seed = 0xFRO5TED,
+                    seed = 0xF0A57ED.toLong(),
                     light = false
                 )
             }
@@ -541,14 +542,14 @@ fun Modifier.liquidGlass(
                     drawGrain(
                         count = ((w * h) / (65f * px * px)).toInt().coerceIn(180, 1200),
                         alpha = if (isDark) 0.06f else 0.04f,
-                        seed = 0xFRO5TED,
+                        seed = 0xF0A57ED.toLong(),
                         light = false
                     )
                     // Second pass - slightly larger, lighter grains for depth
                     drawGrain(
                         count = ((w * h) / (120f * px * px)).toInt().coerceIn(80, 500),
                         alpha = if (isDark) 0.03f else 0.02f,
-                        seed = 0xFRO5TED + 1,
+                        seed = 0xF0A57EE.toLong(),
                         light = true
                     )
                 }
@@ -682,7 +683,6 @@ fun GlassSurface(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val hover by interactionSource.collectIsHoveredAsState()
     
     // iOS-like spring: quick press down, bouncy release
     val scale by animateFloatAsState(
@@ -694,9 +694,9 @@ fun GlassSurface(
         label = "glassPressScale"
     )
     
-    // Subtle elevation increase on press/hover for depth
+    // Subtle elevation increase on press for depth
     val elevationOffset by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else if (hover) 1.04f else 1f,
+        targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioHighBouncy,
             stiffness = Spring.StiffnessLow
@@ -779,10 +779,6 @@ fun PremiumLiquidGlass(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val hover by interactionSource.collectIsHoveredAsState()
-    val focus by interactionSource.collectIsFocusedAsState()
-    
-    val isInteracting = pressed || hover || focus
     
     // Premium spring: responsive but luxurious
     val scale by animateFloatAsState(
@@ -794,9 +790,9 @@ fun PremiumLiquidGlass(
         label = "premiumGlassScale"
     )
     
-    // Breathing elevation - subtle lift on hover
+    // Breathing elevation - subtle lift
     val elevationScale by animateFloatAsState(
-        targetValue = if (pressed) 0.9f else if (hover) 1.06f else 1f,
+        targetValue = if (pressed) 0.9f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioHighBouncy,
             stiffness = Spring.StiffnessVeryLow
@@ -814,9 +810,9 @@ fun PremiumLiquidGlass(
         label = "premiumGlassFlash"
     )
     
-    // Subtle shimmer sweep on hover (very slow, premium feel)
+    // Subtle shimmer sweep (automatic, premium feel)
     val shimmerPhase by animateFloatAsState(
-        targetValue = if (hover && enableAnimations) 1f else 0f,
+        targetValue = if (enableAnimations) 1f else 0f,
         animationSpec = tween(1200, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)),
         label = "premiumGlassShimmer"
     )
@@ -862,7 +858,7 @@ fun PremiumLiquidGlass(
                                 val path = roundedRectPath(size.width, size.height, r)
                                 val sweepX = size.width * (shimmerPhase * 1.4f - 0.2f)
                                 val sweepW = size.width * 0.35f
-                                val alpha = (0.04f * (1f - (shimmerPhase - 0.5f).absoluteValue * 2f)).coerceIn(0f, 0.04f)
+                                val alpha = (0.04f * (1f - abs(shimmerPhase - 0.5f) * 2f)).coerceIn(0f, 0.04f)
                                 if (sweepX > -sweepW && sweepX < size.width + sweepW) {
                                     clipPath(path) {
                                         drawRect(
@@ -960,7 +956,7 @@ fun FrostedGlassSheet(
                     drawGrain(
                         count = ((w * h) / (55f * px * px)).toInt().coerceIn(200, 1400),
                         alpha = if (isDark) 0.045f else 0.03f,
-                        seed = 0x5HEE7G1A55,
+                        seed = 0x5EE7F1A.toLong(),
                         light = false
                     )
                 }
